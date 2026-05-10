@@ -1,0 +1,95 @@
+name: Build and Sign APKs
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@v3
+
+    - name: Set up JDK 17
+      uses: actions/setup-java@v3
+      with:
+        java-version: '17'
+        distribution: 'temurin'
+
+    - name: Grant execute permission for gradlew
+      run: |
+        chmod +x AttackerApp/gradlew
+        chmod +x VictimApp/gradlew
+
+    - name: Build AttackerApp Debug APK
+      run: |
+        cd AttackerApp
+        ./gradlew assembleDebug --stacktrace
+
+    - name: Build VictimApp Debug APK
+      run: |
+        cd VictimApp
+        ./gradlew assembleDebug --stacktrace
+
+    - name: Sign AttackerApp APK
+      run: |
+        cd AttackerApp/app/build/outputs/apk/debug
+        mv app-debug.apk AttackerApp-debug.apk
+
+    - name: Sign VictimApp APK
+      run: |
+        cd VictimApp/app/build/outputs/apk/debug
+        mv app-debug.apk VictimApp-debug.apk
+
+    - name: Upload AttackerApp APK
+      uses: actions/upload-artifact@v3
+      with:
+        name: AttackerApp-debug
+        path: AttackerApp/app/build/outputs/apk/debug/AttackerApp-debug.apk
+
+    - name: Upload VictimApp APK
+      uses: actions/upload-artifact@v3
+      with:
+        name: VictimApp-debug
+        path: VictimApp/app/build/outputs/apk/debug/VictimApp-debug.apk
+
+    - name: Create Release
+      if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+      uses: softprops/action-gh-release@v1
+      with:
+        tag_name: v1.0.${{ github.run_number }}
+        name: Release v1.0.${{ github.run_number }}
+        body: |
+          ## Android PackageArchiver Vulnerability PoC
+
+          **Bug ID**: b/311709794
+          **Severity**: HIGH (CVSS 7.8)
+          **Tested on**: Android 14+
+
+          ### APKs Included:
+          - AttackerApp-debug.apk - PoC exploit app
+          - VictimApp-debug.apk - Test victim app
+
+          ### Installation:
+          ```bash
+          adb install AttackerApp-debug.apk
+          adb install VictimApp-debug.apk
+          adb shell appops set com.poc.attackerapp REQUEST_INSTALL_PACKAGES allow
+          ```
+
+          ### Testing:
+          See TESTING_GUIDE.md for complete instructions.
+
+          ⚠️ For security research only. Requires Android 14+ for full testing.
+        files: |
+          AttackerApp/app/build/outputs/apk/debug/AttackerApp-debug.apk
+          VictimApp/app/build/outputs/apk/debug/VictimApp-debug.apk
+        draft: false
+        prerelease: false
+      env:
+        GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
